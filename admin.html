@@ -1,0 +1,749 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+  <title>Панель администратора</title>
+  <script>
+    // Защита — только для админа
+    (function(){
+      const raw = sessionStorage.getItem('psess_user');
+      if (!raw) { window.location.replace('auth.html'); return; }
+      try {
+        const u = JSON.parse(raw);
+        if (u.role !== 'admin') window.location.replace('index.html');
+      } catch(e) { window.location.replace('auth.html'); }
+    })();
+  </script>
+  <style>
+    *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+    body{background:#090f1a;color:#eef2ff;font-family:'Segoe UI',system-ui,sans-serif;min-height:100vh;display:flex;flex-direction:column}
+
+    /* ── TOPBAR ── */
+    .topbar{background:rgba(255,255,255,0.03);border-bottom:1px solid rgba(255,255,255,0.07);padding:0 20px;height:58px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:100;backdrop-filter:blur(10px)}
+    .tb-left{display:flex;align-items:center;gap:12px}
+    .tb-logo{font-size:22px}
+    .tb-title{font-size:16px;font-weight:800;color:#fff}
+    .tb-badge{background:#ef4444;color:#fff;font-size:10px;font-weight:800;padding:2px 7px;border-radius:20px}
+    .tb-right{display:flex;align-items:center;gap:10px}
+    .tb-name{font-size:13px;color:rgba(255,255,255,0.5)}
+    .btn-logout{background:none;border:1px solid rgba(255,255,255,0.1);color:rgba(255,255,255,0.4);padding:6px 14px;border-radius:8px;cursor:pointer;font-family:inherit;font-size:13px;transition:all .2s}
+    .btn-logout:hover{border-color:rgba(239,68,68,0.5);color:#fca5a5}
+
+    /* ── LAYOUT ── */
+    .layout{display:flex;flex:1;overflow:hidden}
+
+    /* ── SIDEBAR ── */
+    .sidebar{width:220px;background:rgba(255,255,255,0.02);border-right:1px solid rgba(255,255,255,0.06);padding:16px 10px;display:flex;flex-direction:column;gap:4px;flex-shrink:0}
+    .nav-item{display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:10px;cursor:pointer;color:rgba(255,255,255,0.5);font-size:14px;font-weight:600;transition:all .2s;border:none;background:none;font-family:inherit;width:100%;text-align:left}
+    .nav-item:hover{background:rgba(255,255,255,0.05);color:#fff}
+    .nav-item.active{background:rgba(25,118,210,0.15);color:#60a5fa;border:1px solid rgba(25,118,210,0.2)}
+    .nav-icon{font-size:18px;flex-shrink:0}
+
+    /* ── MAIN ── */
+    .main{flex:1;overflow-y:auto;padding:24px}
+    .page{display:none}
+    .page.active{display:block;animation:fadeIn .2s ease}
+    @keyframes fadeIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+
+    /* ── СТРАНИЦА ЗАГОЛОВОК ── */
+    .pg-head{margin-bottom:24px}
+    .pg-title{font-size:22px;font-weight:800;color:#fff}
+    .pg-sub{font-size:13px;color:rgba(255,255,255,0.4);margin-top:4px}
+
+    /* ── КАРТОЧКА ── */
+    .card{background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);border-radius:16px;padding:20px;margin-bottom:16px}
+    .card-title{font-size:14px;font-weight:700;color:rgba(255,255,255,0.6);text-transform:uppercase;letter-spacing:.5px;margin-bottom:16px;display:flex;align-items:center;justify-content:space-between}
+
+    /* ── ТАБЛИЦА ПОЛЬЗОВАТЕЛЕЙ ── */
+    .user-table{width:100%;border-collapse:collapse}
+    .user-table th{text-align:left;font-size:11px;font-weight:700;color:rgba(255,255,255,0.3);text-transform:uppercase;letter-spacing:.5px;padding:8px 12px;border-bottom:1px solid rgba(255,255,255,0.06)}
+    .user-table td{padding:12px;border-bottom:1px solid rgba(255,255,255,0.04);font-size:13px;color:rgba(255,255,255,0.8);vertical-align:middle}
+    .user-table tr:last-child td{border-bottom:none}
+    .user-table tr:hover td{background:rgba(255,255,255,0.02)}
+    .role-badge{display:inline-block;padding:3px 10px;border-radius:20px;font-size:11px;font-weight:700}
+    .role-admin{background:rgba(239,68,68,0.15);color:#fca5a5;border:1px solid rgba(239,68,68,0.2)}
+    .role-teacher{background:rgba(25,118,210,0.15);color:#93c5fd;border:1px solid rgba(25,118,210,0.2)}
+    .avatar{width:32px;height:32px;border-radius:50%;background:linear-gradient(135deg,#1976d2,#7c3aed);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px;color:#fff;flex-shrink:0}
+
+    /* ── КНОПКИ ── */
+    .btn{padding:8px 16px;border-radius:8px;border:none;cursor:pointer;font-family:inherit;font-size:13px;font-weight:700;transition:all .2s}
+    .btn-primary{background:#1976d2;color:#fff}
+    .btn-primary:hover{background:#1565c0}
+    .btn-danger{background:rgba(239,68,68,0.1);color:#fca5a5;border:1px solid rgba(239,68,68,0.2)}
+    .btn-danger:hover{background:rgba(239,68,68,0.2)}
+    .btn-sm{padding:5px 12px;font-size:12px}
+
+    /* ── ФОРМА ── */
+    .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+    .form-grid.full{grid-template-columns:1fr}
+    .field{display:flex;flex-direction:column;gap:6px}
+    .field label{font-size:11px;font-weight:700;color:rgba(255,255,255,0.4);text-transform:uppercase;letter-spacing:.5px}
+    .field input,.field select,.field textarea{background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.1);border-radius:10px;padding:10px 14px;color:#fff;font-family:inherit;font-size:14px;outline:none;transition:all .2s}
+    .field input:focus,.field select:focus,.field textarea:focus{border-color:#1976d2;box-shadow:0 0 0 3px rgba(25,118,210,0.15)}
+    .field input::placeholder,.field textarea::placeholder{color:rgba(255,255,255,0.2)}
+    .field select option{background:#1a2535}
+    .field textarea{resize:vertical;min-height:80px}
+
+    /* ── ЗАГРУЗКА ФАЙЛА ── */
+    .file-drop{border:2px dashed rgba(255,255,255,0.12);border-radius:12px;padding:32px;text-align:center;cursor:pointer;transition:all .2s;position:relative}
+    .file-drop:hover,.file-drop.over{border-color:#1976d2;background:rgba(25,118,210,0.05)}
+    .file-drop input[type=file]{position:absolute;inset:0;opacity:0;cursor:pointer}
+    .file-drop-icon{font-size:40px;margin-bottom:10px}
+    .file-drop-text{font-size:14px;color:rgba(255,255,255,0.5)}
+    .file-drop-hint{font-size:12px;color:rgba(255,255,255,0.25);margin-top:4px}
+    .file-selected{background:rgba(25,118,210,0.1);border-color:#1976d2;padding:16px}
+    .file-selected-name{font-size:14px;font-weight:700;color:#60a5fa}
+    .file-selected-size{font-size:12px;color:rgba(255,255,255,0.4);margin-top:2px}
+
+    /* ── ПРОГРЕСС ЗАГРУЗКИ ── */
+    .upload-progress{margin-top:12px;display:none}
+    .progress-bar{height:6px;background:rgba(255,255,255,0.08);border-radius:3px;overflow:hidden}
+    .progress-fill{height:100%;background:linear-gradient(90deg,#1976d2,#22c55e);border-radius:3px;width:0%;transition:width .3s}
+    .progress-text{font-size:12px;color:rgba(255,255,255,0.4);margin-top:6px}
+
+    /* ── МАТЕРИАЛ КАРТОЧКА ── */
+    .mat-item{display:flex;align-items:center;gap:12px;padding:14px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.06);border-radius:12px;margin-bottom:8px;transition:all .2s}
+    .mat-item:hover{background:rgba(255,255,255,0.05)}
+    .mat-icon{font-size:28px;flex-shrink:0}
+    .mat-info{flex:1;min-width:0}
+    .mat-name{font-weight:700;font-size:14px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .mat-meta{font-size:12px;color:rgba(255,255,255,0.4);margin-top:2px}
+    .mat-section{display:inline-block;padding:2px 8px;border-radius:20px;font-size:11px;font-weight:700;background:rgba(25,118,210,0.15);color:#93c5fd;margin-right:6px}
+
+    /* ── ТОСТ ── */
+    .toast{position:fixed;bottom:24px;right:24px;padding:12px 20px;border-radius:12px;font-size:14px;font-weight:700;z-index:9999;animation:toastIn .3s ease;pointer-events:none}
+    .toast.ok{background:#059669;color:#fff}
+    .toast.err{background:#ef4444;color:#fff}
+    @keyframes toastIn{from{opacity:0;transform:translateY(20px)}to{opacity:1;transform:translateY(0)}}
+
+    /* ── СТАТЫ ── */
+    .stats-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:20px}
+    .stat-card{background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);border-radius:14px;padding:16px;text-align:center}
+    .stat-num{font-size:32px;font-weight:800;color:#1976d2}
+    .stat-label{font-size:12px;color:rgba(255,255,255,0.4);margin-top:4px}
+
+    /* ── ПУСТОЕ СОСТОЯНИЕ ── */
+    .empty{text-align:center;padding:40px;color:rgba(255,255,255,0.2)}
+    .empty-icon{font-size:40px;margin-bottom:10px}
+
+    /* ── MOBILE ── */
+    @media(max-width:768px){
+      .sidebar{display:none}
+      .form-grid{grid-template-columns:1fr}
+      .main{padding:16px}
+    }
+  </style>
+</head>
+<body>
+
+<!-- TOPBAR -->
+<div class="topbar">
+  <div class="tb-left">
+    <span class="tb-logo">🛡️</span>
+    <span class="tb-title">Панель администратора</span>
+    <span class="tb-badge">ADMIN</span>
+  </div>
+  <div class="tb-right">
+    <span class="tb-name" id="tb-name"></span>
+    <a href="index.html" style="color:rgba(255,255,255,0.4);font-size:13px;text-decoration:none;padding:6px 14px;border:1px solid rgba(255,255,255,0.1);border-radius:8px">🌐 Сайт</a>
+    <button class="btn-logout" onclick="logout()">Выйти</button>
+  </div>
+</div>
+
+<!-- LAYOUT -->
+<div class="layout">
+
+  <!-- SIDEBAR -->
+  <div class="sidebar">
+    <button class="nav-item active" onclick="showPage('dashboard',this)">
+      <span class="nav-icon">📊</span> Дашборд
+    </button>
+    <button class="nav-item" onclick="showPage('users',this)">
+      <span class="nav-icon">👥</span> Участники
+    </button>
+    <button class="nav-item" onclick="showPage('teachers',this)">
+      <span class="nav-icon">👩‍🏫</span> Педагоги
+    </button>
+    <button class="nav-item" onclick="showPage('materials',this)">
+      <span class="nav-icon">📁</span> Материалы
+    </button>
+    <button class="nav-item" onclick="showPage('upload',this)">
+      <span class="nav-icon">⬆️</span> Загрузить файл
+    </button>
+  </div>
+
+  <!-- MAIN -->
+  <div class="main">
+
+    <!-- ДАШБОРД -->
+    <div class="page active" id="page-dashboard">
+      <div class="pg-head">
+        <div class="pg-title">📊 Дашборд</div>
+        <div class="pg-sub">Общая статистика портала</div>
+      </div>
+      <div class="stats-grid">
+        <div class="stat-card"><div class="stat-num" id="stat-users">—</div><div class="stat-label">Пользователей</div></div>
+        <div class="stat-card"><div class="stat-num" id="stat-teachers">—</div><div class="stat-label">Педагогов</div></div>
+        <div class="stat-card"><div class="stat-num" id="stat-materials">—</div><div class="stat-label">Материалов</div></div>
+        <div class="stat-card"><div class="stat-num" id="stat-sessions">—</div><div class="stat-label">Активных сессий</div></div>
+      </div>
+      <div class="card">
+        <div class="card-title">⚡ Последние регистрации</div>
+        <div id="recent-users"><div class="empty"><div class="empty-icon">⏳</div>Загрузка...</div></div>
+      </div>
+    </div>
+
+    <!-- УЧАСТНИКИ -->
+    <div class="page" id="page-users">
+      <div class="pg-head">
+        <div class="pg-title">👥 Все участники</div>
+        <div class="pg-sub">Список всех зарегистрированных пользователей</div>
+      </div>
+      <div class="card">
+        <div class="card-title">
+          <span>Пользователи</span>
+          <button class="btn btn-sm" onclick="loadUsers()" style="background:rgba(255,255,255,0.05);color:rgba(255,255,255,0.6);border:1px solid rgba(255,255,255,0.1)">🔄 Обновить</button>
+        </div>
+        <div id="users-list"><div class="empty"><div class="empty-icon">⏳</div>Загрузка...</div></div>
+      </div>
+    </div>
+
+    <!-- ПЕДАГОГИ -->
+    <div class="page" id="page-teachers">
+      <div class="pg-head">
+        <div class="pg-title">👩‍🏫 Педагоги</div>
+        <div class="pg-sub">Управление аккаунтами педагогов</div>
+      </div>
+
+      <!-- Добавить педагога -->
+      <div class="card">
+        <div class="card-title">➕ Добавить педагога</div>
+        <div class="form-grid">
+          <div class="field">
+            <label>Имя и фамилия</label>
+            <input type="text" id="t-name" placeholder="Например: Айгуль Сейткали">
+          </div>
+          <div class="field">
+            <label>Логин</label>
+            <input type="text" id="t-login" placeholder="Только латиница и цифры" autocapitalize="none">
+          </div>
+          <div class="field">
+            <label>Временный пароль</label>
+            <input type="text" id="t-pwd" placeholder="Педагог сменит при входе">
+          </div>
+          <div class="field" style="align-self:end">
+            <button class="btn btn-primary" onclick="addTeacher()" style="width:100%;padding:11px">➕ Создать аккаунт</button>
+          </div>
+        </div>
+        <div class="msg" id="msg-teacher" style="display:none;margin-top:12px;padding:10px 14px;border-radius:10px;font-size:13px;font-weight:600"></div>
+      </div>
+
+      <!-- Список педагогов -->
+      <div class="card">
+        <div class="card-title">
+          <span>Список педагогов</span>
+          <button class="btn btn-sm" onclick="loadTeachers()" style="background:rgba(255,255,255,0.05);color:rgba(255,255,255,0.6);border:1px solid rgba(255,255,255,0.1)">🔄</button>
+        </div>
+        <div id="teachers-list"><div class="empty"><div class="empty-icon">⏳</div>Загрузка...</div></div>
+      </div>
+    </div>
+
+    <!-- МАТЕРИАЛЫ -->
+    <div class="page" id="page-materials">
+      <div class="pg-head">
+        <div class="pg-title">📁 Материалы</div>
+        <div class="pg-sub">Все загруженные файлы</div>
+      </div>
+      <div class="card">
+        <div class="card-title">
+          <span>Все файлы</span>
+          <div style="display:flex;gap:8px">
+            <select id="mat-filter" onchange="loadMaterials()" style="background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.1);color:rgba(255,255,255,0.6);padding:5px 10px;border-radius:8px;font-family:inherit;font-size:12px">
+              <option value="">Все разделы</option>
+              <option value="metodichka">Методичка</option>
+              <option value="presentations">Презентации</option>
+              <option value="talks">Беседы</option>
+            </select>
+            <button class="btn btn-sm" onclick="loadMaterials()" style="background:rgba(255,255,255,0.05);color:rgba(255,255,255,0.6);border:1px solid rgba(255,255,255,0.1)">🔄</button>
+          </div>
+        </div>
+        <div id="materials-list"><div class="empty"><div class="empty-icon">⏳</div>Загрузка...</div></div>
+      </div>
+    </div>
+
+    <!-- ЗАГРУЗИТЬ ФАЙЛ -->
+    <div class="page" id="page-upload">
+      <div class="pg-head">
+        <div class="pg-title">⬆️ Загрузить файл</div>
+        <div class="pg-sub">Добавить материал на портал</div>
+      </div>
+      <div class="card">
+        <div class="card-title">Новый материал</div>
+        <div class="form-grid" style="margin-bottom:16px">
+          <div class="field">
+            <label>Название</label>
+            <input type="text" id="u-title" placeholder="Название документа">
+          </div>
+          <div class="field">
+            <label>Раздел</label>
+            <select id="u-section">
+              <option value="metodichka">📚 Методичка</option>
+              <option value="presentations">📊 Презентации</option>
+              <option value="talks">💬 Беседы</option>
+            </select>
+          </div>
+          <div class="field" style="grid-column:1/-1">
+            <label>Описание</label>
+            <textarea id="u-desc" placeholder="Краткое описание содержания..."></textarea>
+          </div>
+        </div>
+
+        <!-- Дроп зона -->
+        <div class="file-drop" id="file-drop" ondragover="onDragOver(event)" ondragleave="onDragLeave(event)" ondrop="onDrop(event)">
+          <input type="file" id="u-file" accept=".pdf,.pptx,.ppt,.docx,.doc,.xlsx" onchange="onFileSelect(this)">
+          <div class="file-drop-icon">📄</div>
+          <div class="file-drop-text">Перетащите файл сюда или нажмите</div>
+          <div class="file-drop-hint">PDF, PPTX, DOCX, XLSX — до 50MB</div>
+        </div>
+
+        <div class="upload-progress" id="upload-progress">
+          <div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
+          <div class="progress-text" id="progress-text">Загрузка...</div>
+        </div>
+
+        <button class="btn btn-primary" id="btn-upload" onclick="doUpload()" style="margin-top:16px;padding:12px 28px;font-size:15px">
+          ⬆️ Загрузить на портал
+        </button>
+        <div class="msg" id="msg-upload" style="display:none;margin-top:12px;padding:10px 14px;border-radius:10px;font-size:13px;font-weight:600"></div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<div id="toast" style="display:none" class="toast"></div>
+
+<script>
+/* ══════════════════════════════════════════
+   CONFIG
+══════════════════════════════════════════ */
+const SB_URL  = 'https://ljtogliylpubvkckpwyv.supabase.co';
+const SB_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxqdG9nbGl5bHB1YnZrY2twd3l2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzMxNzEzODQsImV4cCI6MjA4ODc0NzM4NH0.91EQ_EEfi8X09Vm0jmH12_35R6tf0BwtTGoX3K5lgfc';
+const SALT    = 'pedagog_sko_2025_';
+const TG_BOT  = '8222635506:AAGalT-Y-31jQ6VWKZHBcqqmeGc27M_c1Lk';
+const TG_CHAT = '8129422076';
+const BUCKET  = 'pedagog-files';
+
+let adminUser = null;
+
+/* ══ INIT ══ */
+document.addEventListener('DOMContentLoaded', () => {
+  const raw = sessionStorage.getItem('psess_user');
+  if (raw) {
+    adminUser = JSON.parse(raw);
+    document.getElementById('tb-name').textContent = adminUser.name;
+  }
+  loadDashboard();
+});
+
+/* ══ Supabase helper ══ */
+async function sb(path, opts = {}) {
+  const ctrl = new AbortController();
+  const tid  = setTimeout(() => ctrl.abort(), 10000);
+  try {
+    const r = await fetch(`${SB_URL}/rest/v1/${path}`, {
+      headers: {
+        'apikey': SB_ANON,
+        'Authorization': 'Bearer ' + SB_ANON,
+        'Content-Type': 'application/json',
+        'Prefer': opts.prefer || (opts.method === 'POST' ? 'return=representation' : 'return=minimal'),
+        ...(opts.headers || {})
+      },
+      signal: ctrl.signal,
+      ...opts
+    });
+    clearTimeout(tid);
+    if (opts.method === 'DELETE' || opts.method === 'PATCH') return true;
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.message || r.statusText);
+    return data;
+  } catch(e) { clearTimeout(tid); throw e; }
+}
+
+/* ══ SHA256 ══ */
+async function sha256(str) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
+  return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2,'0')).join('');
+}
+
+/* ══ Toast ══ */
+function toast(msg, type = 'ok') {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.className = 'toast ' + type;
+  el.style.display = 'block';
+  setTimeout(() => { el.style.display = 'none'; }, 3000);
+}
+
+/* ══ Навигация ══ */
+function showPage(name, btn) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
+  document.getElementById('page-' + name).classList.add('active');
+  if (btn) btn.classList.add('active');
+  // Загружаем данные
+  if (name === 'users')     loadUsers();
+  if (name === 'teachers')  loadTeachers();
+  if (name === 'materials') loadMaterials();
+  if (name === 'dashboard') loadDashboard();
+}
+
+/* ══ Logout ══ */
+function logout() {
+  localStorage.removeItem('psess_token');
+  sessionStorage.removeItem('psess_token');
+  sessionStorage.removeItem('psess_user');
+  window.location.replace('auth.html');
+}
+
+/* ══════════════════════════════════════════
+   ДАШБОРД
+══════════════════════════════════════════ */
+async function loadDashboard() {
+  try {
+    const [users, materials, sessions] = await Promise.all([
+      sb('pedagog_users?select=id,name,role,created_at&order=created_at.desc'),
+      sb('pedagog_materials?select=id'),
+      sb('user_sessions?select=id&expires_at=gte.' + encodeURIComponent(new Date().toISOString())),
+    ]);
+
+    const teachers = (users||[]).filter(u => u.role === 'teacher');
+    document.getElementById('stat-users').textContent     = (users||[]).length;
+    document.getElementById('stat-teachers').textContent  = teachers.length;
+    document.getElementById('stat-materials').textContent = (materials||[]).length;
+    document.getElementById('stat-sessions').textContent  = (sessions||[]).length;
+
+    // Последние регистрации
+    const recent = (users||[]).slice(0,5);
+    const el = document.getElementById('recent-users');
+    if (!recent.length) { el.innerHTML = '<div class="empty"><div class="empty-icon">👥</div>Нет пользователей</div>'; return; }
+    el.innerHTML = recent.map(u => `
+      <div style="display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid rgba(255,255,255,0.05)">
+        <div class="avatar">${(u.name||'?')[0].toUpperCase()}</div>
+        <div style="flex:1">
+          <div style="font-weight:700;font-size:14px">${esc(u.name)}</div>
+          <div style="font-size:12px;color:rgba(255,255,255,0.3)">${new Date(u.created_at).toLocaleDateString('ru-RU')}</div>
+        </div>
+        <span class="role-badge ${u.role==='admin'?'role-admin':'role-teacher'}">${u.role}</span>
+      </div>`).join('');
+  } catch(e) { toast('Ошибка загрузки: ' + e.message, 'err'); }
+}
+
+/* ══════════════════════════════════════════
+   УЧАСТНИКИ
+══════════════════════════════════════════ */
+async function loadUsers() {
+  const el = document.getElementById('users-list');
+  el.innerHTML = '<div class="empty"><div class="empty-icon">⏳</div>Загрузка...</div>';
+  try {
+    const users = await sb('pedagog_users?select=id,login,name,role,created_at&order=created_at.desc');
+    if (!users || !users.length) {
+      el.innerHTML = '<div class="empty"><div class="empty-icon">👥</div>Нет пользователей</div>';
+      return;
+    }
+    el.innerHTML = `<table class="user-table">
+      <thead><tr>
+        <th></th><th>Имя</th><th>Логин</th><th>Роль</th><th>Дата</th><th></th>
+      </tr></thead>
+      <tbody>${users.map(u => `
+        <tr>
+          <td><div class="avatar">${(u.name||'?')[0].toUpperCase()}</div></td>
+          <td style="font-weight:700">${esc(u.name)}</td>
+          <td style="color:rgba(255,255,255,0.5);font-family:monospace">${esc(u.login)}</td>
+          <td><span class="role-badge ${u.role==='admin'?'role-admin':'role-teacher'}">${u.role}</span></td>
+          <td style="color:rgba(255,255,255,0.3)">${new Date(u.created_at).toLocaleDateString('ru-RU')}</td>
+          <td>${u.role !== 'admin' ? `<button class="btn btn-danger btn-sm" onclick="deleteUser('${u.id}','${esc(u.name)}')">🗑</button>` : ''}</td>
+        </tr>`).join('')}
+      </tbody>
+    </table>`;
+  } catch(e) { el.innerHTML = `<div class="empty">Ошибка: ${e.message}</div>`; }
+}
+
+async function deleteUser(id, name) {
+  if (!confirm(`Удалить пользователя "${name}"?`)) return;
+  try {
+    await sb(`pedagog_users?id=eq.${id}`, { method: 'DELETE' });
+    toast('✅ Пользователь удалён');
+    loadUsers();
+  } catch(e) { toast('Ошибка: ' + e.message, 'err'); }
+}
+
+/* ══════════════════════════════════════════
+   ПЕДАГОГИ
+══════════════════════════════════════════ */
+async function loadTeachers() {
+  const el = document.getElementById('teachers-list');
+  el.innerHTML = '<div class="empty"><div class="empty-icon">⏳</div>Загрузка...</div>';
+  try {
+    const teachers = await sb('pedagog_users?role=eq.teacher&select=id,login,name,must_change_password,created_at&order=created_at.desc');
+    if (!teachers || !teachers.length) {
+      el.innerHTML = '<div class="empty"><div class="empty-icon">👩‍🏫</div>Педагогов нет</div>';
+      return;
+    }
+    el.innerHTML = `<table class="user-table">
+      <thead><tr><th></th><th>Имя</th><th>Логин</th><th>Статус</th><th>Дата</th><th></th></tr></thead>
+      <tbody>${teachers.map(t => `
+        <tr>
+          <td><div class="avatar">${(t.name||'?')[0].toUpperCase()}</div></td>
+          <td style="font-weight:700">${esc(t.name)}</td>
+          <td style="color:rgba(255,255,255,0.5);font-family:monospace">${esc(t.login)}</td>
+          <td>${t.must_change_password
+            ? '<span style="color:#fbbf24;font-size:12px;font-weight:700">⏳ Не менял пароль</span>'
+            : '<span style="color:#34d399;font-size:12px;font-weight:700">✅ Активен</span>'}</td>
+          <td style="color:rgba(255,255,255,0.3)">${new Date(t.created_at).toLocaleDateString('ru-RU')}</td>
+          <td><button class="btn btn-danger btn-sm" onclick="deleteUser('${t.id}','${esc(t.name)}')">🗑</button></td>
+        </tr>`).join('')}
+      </tbody>
+    </table>`;
+  } catch(e) { el.innerHTML = `<div class="empty">Ошибка: ${e.message}</div>`; }
+}
+
+async function addTeacher() {
+  const name  = document.getElementById('t-name').value.trim();
+  const login = document.getElementById('t-login').value.trim().toLowerCase();
+  const pwd   = document.getElementById('t-pwd').value.trim();
+  const msgEl = document.getElementById('msg-teacher');
+
+  if (!name || !login || !pwd) {
+    showMsg2('msg-teacher','error','❌ Заполните все поля');
+    return;
+  }
+  if (!/^[a-z0-9_]{3,30}$/.test(login)) {
+    showMsg2('msg-teacher','error','❌ Логин: только латиница, цифры, _ (3-30 символов)');
+    return;
+  }
+  try {
+    const existing = await sb(`pedagog_users?login=eq.${encodeURIComponent(login)}&select=id`);
+    if (existing && existing.length) {
+      showMsg2('msg-teacher','error','❌ Логин уже занят');
+      return;
+    }
+    const pwdHash = await sha256(SALT + pwd);
+    await sb('pedagog_users', {
+      method: 'POST',
+      body: JSON.stringify({ login, name, password_hash: pwdHash, role: 'teacher', must_change_password: true })
+    });
+    document.getElementById('t-name').value  = '';
+    document.getElementById('t-login').value = '';
+    document.getElementById('t-pwd').value   = '';
+    showMsg2('msg-teacher','success',`✅ Педагог "${name}" создан! Логин: ${login}`);
+    loadTeachers();
+    tgSend(`➕ Новый педагог: <b>${name}</b> (${login})`);
+  } catch(e) {
+    showMsg2('msg-teacher','error','Ошибка: ' + e.message);
+  }
+}
+
+function showMsg2(id, type, text) {
+  const el = document.getElementById(id);
+  el.style.display = 'block';
+  el.style.background = type === 'error'   ? 'rgba(239,68,68,0.12)' :
+                        type === 'success'  ? 'rgba(34,197,94,0.12)' : 'rgba(25,118,210,0.12)';
+  el.style.color  = type === 'error'   ? '#fca5a5' :
+                    type === 'success'  ? '#86efac' : '#93c5fd';
+  el.style.border = `1px solid ${type === 'error' ? 'rgba(239,68,68,0.3)' : type === 'success' ? 'rgba(34,197,94,0.3)' : 'rgba(25,118,210,0.3)'}`;
+  el.textContent  = text;
+}
+
+/* ══════════════════════════════════════════
+   МАТЕРИАЛЫ
+══════════════════════════════════════════ */
+async function loadMaterials() {
+  const el     = document.getElementById('materials-list');
+  const filter = document.getElementById('mat-filter').value;
+  el.innerHTML = '<div class="empty"><div class="empty-icon">⏳</div>Загрузка...</div>';
+  try {
+    const query = filter
+      ? `pedagog_materials?section=eq.${filter}&select=*&order=created_at.desc`
+      : 'pedagog_materials?select=*&order=created_at.desc';
+    const mats = await sb(query);
+    if (!mats || !mats.length) {
+      el.innerHTML = '<div class="empty"><div class="empty-icon">📁</div>Материалов нет</div>';
+      return;
+    }
+    const icons = { pdf:'📄', pptx:'📊', ppt:'📊', docx:'📝', doc:'📝', xlsx:'📊' };
+    const sections = { metodichka:'Методичка', presentations:'Презентации', talks:'Беседы' };
+    el.innerHTML = mats.map(m => `
+      <div class="mat-item">
+        <div class="mat-icon">${icons[m.file_type]||'📎'}</div>
+        <div class="mat-info">
+          <div class="mat-name">${esc(m.title)}</div>
+          <div class="mat-meta">
+            <span class="mat-section">${sections[m.section]||m.section}</span>
+            ${m.description ? esc(m.description).substring(0,60)+'...' : ''}
+            <span style="margin-left:6px;color:rgba(255,255,255,0.25)">${new Date(m.created_at).toLocaleDateString('ru-RU')}</span>
+          </div>
+        </div>
+        ${m.file_url ? `<a href="${m.file_url}" target="_blank" class="btn btn-sm" style="background:rgba(25,118,210,0.1);color:#93c5fd;border:1px solid rgba(25,118,210,0.2);text-decoration:none">👁 Открыть</a>` : ''}
+        <button class="btn btn-danger btn-sm" onclick="deleteMaterial('${m.id}')">🗑</button>
+      </div>`).join('');
+  } catch(e) { el.innerHTML = `<div class="empty">Ошибка: ${e.message}</div>`; }
+}
+
+async function deleteMaterial(id) {
+  if (!confirm('Удалить этот материал?')) return;
+  try {
+    await sb(`pedagog_materials?id=eq.${id}`, { method: 'DELETE' });
+    toast('✅ Материал удалён');
+    loadMaterials();
+  } catch(e) { toast('Ошибка: ' + e.message, 'err'); }
+}
+
+/* ══════════════════════════════════════════
+   ЗАГРУЗКА ФАЙЛА
+══════════════════════════════════════════ */
+let _selectedFile = null;
+
+function onDragOver(e) { e.preventDefault(); document.getElementById('file-drop').classList.add('over'); }
+function onDragLeave()  { document.getElementById('file-drop').classList.remove('over'); }
+function onDrop(e) {
+  e.preventDefault();
+  document.getElementById('file-drop').classList.remove('over');
+  const file = e.dataTransfer.files[0];
+  if (file) selectFile(file);
+}
+function onFileSelect(input) {
+  if (input.files[0]) selectFile(input.files[0]);
+}
+function selectFile(file) {
+  _selectedFile = file;
+  const drop = document.getElementById('file-drop');
+  drop.classList.add('file-selected');
+  drop.innerHTML = `
+    <input type="file" id="u-file" accept=".pdf,.pptx,.ppt,.docx,.doc,.xlsx" onchange="onFileSelect(this)">
+    <div class="file-drop-icon">✅</div>
+    <div class="file-selected-name">${esc(file.name)}</div>
+    <div class="file-selected-size">${(file.size/1024/1024).toFixed(2)} MB</div>`;
+  // Автозаполняем название если пустое
+  const titleEl = document.getElementById('u-title');
+  if (!titleEl.value) {
+    titleEl.value = file.name.replace(/\.[^.]+$/, '').replace(/[-_]/g,' ');
+  }
+}
+
+async function doUpload() {
+  const title   = document.getElementById('u-title').value.trim();
+  const section = document.getElementById('u-section').value;
+  const desc    = document.getElementById('u-desc').value.trim();
+
+  if (!title)         { showMsg2('msg-upload','error','❌ Введите название'); return; }
+  if (!_selectedFile) { showMsg2('msg-upload','error','❌ Выберите файл'); return; }
+
+  const btn = document.getElementById('btn-upload');
+  btn.disabled = true;
+  btn.textContent = '⏳ Загружаю...';
+
+  // Показываем прогресс
+  const progressEl = document.getElementById('upload-progress');
+  const fillEl     = document.getElementById('progress-fill');
+  const textEl     = document.getElementById('progress-text');
+  progressEl.style.display = 'block';
+  fillEl.style.width = '10%';
+  textEl.textContent = 'Загрузка файла в хранилище...';
+
+  try {
+    // Получаем расширение
+    const ext      = _selectedFile.name.split('.').pop().toLowerCase();
+    const fileName = `${Date.now()}_${_selectedFile.name.replace(/\s+/g,'_')}`;
+
+    fillEl.style.width = '30%';
+
+    // Загружаем в Supabase Storage
+    const storageRes = await fetch(
+      `${SB_URL}/storage/v1/object/${BUCKET}/${fileName}`,
+      {
+        method: 'POST',
+        headers: {
+          'apikey': SB_ANON,
+          'Authorization': 'Bearer ' + SB_ANON,
+          'Content-Type': _selectedFile.type || 'application/octet-stream',
+          'x-upsert': 'true'
+        },
+        body: _selectedFile
+      }
+    );
+
+    fillEl.style.width = '70%';
+    textEl.textContent = 'Сохраняем в базу данных...';
+
+    if (!storageRes.ok) {
+      const err = await storageRes.json();
+      throw new Error(err.message || 'Ошибка загрузки файла');
+    }
+
+    // Получаем публичный URL
+    const fileUrl = `${SB_URL}/storage/v1/object/public/${BUCKET}/${fileName}`;
+
+    // Записываем в pedagog_materials
+    await sb('pedagog_materials', {
+      method: 'POST',
+      body: JSON.stringify({
+        title,
+        description: desc || null,
+        section,
+        file_url:   fileUrl,
+        file_name:  _selectedFile.name,
+        file_type:  ext,
+        uploaded_by: adminUser?.name || 'admin'
+      })
+    });
+
+    fillEl.style.width = '100%';
+    textEl.textContent = 'Готово!';
+
+    showMsg2('msg-upload','success','✅ Файл успешно загружен на портал!');
+    tgSend(`📁 Новый материал: <b>${title}</b>\nРаздел: ${section}\nЗагрузил: ${adminUser?.name}`);
+
+    // Сброс формы
+    setTimeout(() => {
+      document.getElementById('u-title').value = '';
+      document.getElementById('u-desc').value  = '';
+      _selectedFile = null;
+      progressEl.style.display = 'none';
+      fillEl.style.width = '0%';
+      const drop = document.getElementById('file-drop');
+      drop.className = 'file-drop';
+      drop.innerHTML = `
+        <input type="file" id="u-file" accept=".pdf,.pptx,.ppt,.docx,.doc,.xlsx" onchange="onFileSelect(this)">
+        <div class="file-drop-icon">📄</div>
+        <div class="file-drop-text">Перетащите файл сюда или нажмите</div>
+        <div class="file-drop-hint">PDF, PPTX, DOCX, XLSX — до 50MB</div>`;
+      btn.disabled    = false;
+      btn.textContent = '⬆️ Загрузить на портал';
+    }, 2500);
+
+  } catch(e) {
+    showMsg2('msg-upload','error','❌ Ошибка: ' + e.message);
+    btn.disabled    = false;
+    btn.textContent = '⬆️ Загрузить на портал';
+    progressEl.style.display = 'none';
+  }
+}
+
+/* ══ XSS защита ══ */
+function esc(str) {
+  return String(str||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+/* ══ Telegram ══ */
+function tgSend(text) {
+  fetch(`https://api.telegram.org/bot${TG_BOT}/sendMessage`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ chat_id: TG_CHAT, text, parse_mode: 'HTML' })
+  }).catch(() => {});
+}
+</script>
+</body>
+</html>
